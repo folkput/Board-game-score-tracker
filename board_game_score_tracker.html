@@ -1,0 +1,1758 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Tabletop Tally — Board Game Score Tracker</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons (safely guarded in JS) -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+    /* Hide number input arrows for cleaner scoresheet cells */
+    input[type="number"]::-webkit-outer-spin-button,
+    input[type="number"]::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+    /* Hide scrollbars cleanly where desired */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    /* Smooth tile reorder animation for Board Mode */
+    @keyframes tileReorder {
+      0% { transform: scale(0.96); opacity: 0.85; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .board-tile-reorder {
+      animation: tileReorder 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Subtle pop animation for bottom sheet */
+    @keyframes sheetUp {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .sheet-up {
+      animation: sheetUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    /* Safe area bottom padding for notched phones */
+    .safe-pb {
+      padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
+
+  <!-- ==================== APP ROOT ==================== -->
+  <div id="appRoot" class="h-screen h-[100dvh] w-full flex flex-col overflow-hidden">
+
+    <!-- ========== STANDARD VIEW (Quick Counter & Scoresheet) ========== -->
+    <div id="standardView" class="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <!-- Single-Row Sticky Header -->
+      <header class="shrink-0 sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-2 sm:px-3 py-1.5">
+        <div class="flex items-center justify-between gap-1.5">
+          <!-- Left: Editable Game Name -->
+          <div class="flex items-center gap-1.5 min-w-0 flex-1">
+            <div class="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+              <i data-lucide="dices" class="w-4 h-4"></i>
+            </div>
+            <input
+              id="gameNameInput"
+              type="text"
+              placeholder="Game Name"
+              maxlength="40"
+              class="min-w-0 w-full max-w-[160px] bg-transparent text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-800 rounded px-1.5 py-0.5 truncate"
+            />
+          </div>
+
+          <!-- Center: Mode Switcher -->
+          <div class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg shrink-0">
+            <button data-action="set-mode" data-mode="board" title="Board Mode" class="mode-btn px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition">
+              <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Board</span>
+            </button>
+            <button data-action="set-mode" data-mode="quick" title="Quick Counter" class="mode-btn px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition">
+              <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Quick</span>
+            </button>
+            <button data-action="set-mode" data-mode="sheet" title="Scoresheet" class="mode-btn px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition">
+              <i data-lucide="table" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Sheet</span>
+            </button>
+          </div>
+
+          <!-- Right: Actions -->
+          <div class="flex items-center gap-0.5 shrink-0">
+            <button id="headerLockBtn" data-action="toggle-lock" title="Lock / Unlock Scores" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <i data-lucide="unlock" class="w-4 h-4"></i>
+            </button>
+            <button id="headerUndoBtn" data-action="undo" title="Undo Last Change" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-30">
+              <i data-lucide="undo-2" class="w-4 h-4"></i>
+            </button>
+            <button id="headerRoomsBtn" data-action="open-rooms" title="Co-op Rooms" class="relative p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <i data-lucide="users" class="w-4 h-4"></i>
+              <span id="headerRoomDot" class="hidden absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900"></span>
+            </button>
+            <button data-action="open-tools" title="Game Night Tools" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <i data-lucide="wrench" class="w-4 h-4"></i>
+            </button>
+            <button data-action="open-history" title="Match History" class="hidden sm:inline-flex p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <i data-lucide="history" class="w-4 h-4"></i>
+            </button>
+            <button id="themeToggleBtn" data-action="toggle-theme" title="Toggle Dark Mode" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+              <i data-lucide="moon" class="w-4 h-4"></i>
+            </button>
+            <div class="relative">
+              <button id="headerMoreBtn" data-action="toggle-header-menu" title="More Actions" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                <i data-lucide="more-vertical" class="w-4 h-4"></i>
+              </button>
+              <div id="headerMoreMenu" class="hidden absolute right-0 top-full mt-1 w-48 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 py-1 z-40">
+                <button data-action="toggle-win-rule" class="w-full px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between">
+                  <span class="flex items-center gap-2"><i data-lucide="trophy" class="w-3.5 h-3.5 text-amber-500"></i> Win Rule</span>
+                  <span id="menuWinRuleLabel" class="font-bold text-indigo-600 dark:text-indigo-400">Highest</span>
+                </button>
+                <button data-action="open-history" class="sm:hidden w-full px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">
+                  <i data-lucide="history" class="w-3.5 h-3.5"></i> Match History
+                </button>
+                <button data-action="finish-game" class="w-full px-3 py-2 text-left text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-2">
+                  <i data-lucide="save" class="w-3.5 h-3.5 text-emerald-500"></i> Finish &amp; Save
+                </button>
+                <div class="my-1 border-t border-slate-100 dark:border-slate-800"></div>
+                <button data-action="reset-scores" class="w-full px-3 py-2 text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i> Reset All Scores
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Collapsible Slim Leaderboard & Toolbar Strip -->
+      <div class="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-2 sm:px-3 py-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <button data-action="toggle-leaderboard" class="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+            <i data-lucide="trophy" class="w-3.5 h-3.5 text-amber-500"></i>
+            <span>Leaderboard</span>
+            <i id="leaderboardChevron" data-lucide="chevron-up" class="w-3.5 h-3.5 text-slate-400"></i>
+          </button>
+          <div class="flex items-center gap-1.5">
+            <button id="quickWinRulePill" data-action="toggle-win-rule" class="px-2 py-1 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+              <i data-lucide="arrow-up-circle" class="w-3 h-3 text-emerald-500"></i>
+              <span id="quickWinRuleText">Highest Wins</span>
+            </button>
+            <div id="quickLayoutToggle" class="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-md">
+              <button data-action="set-quick-layout" data-layout="list" title="Compact Single-Line Rows" class="quick-layout-btn p-1 rounded transition">
+                <i data-lucide="list" class="w-3.5 h-3.5"></i>
+              </button>
+              <button data-action="set-quick-layout" data-layout="grid" title="Compact Grid" class="quick-layout-btn p-1 rounded transition">
+                <i data-lucide="grid-2x2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+            <button data-action="open-add-player" class="px-2 py-1 rounded-md bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold flex items-center gap-1 transition">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+              <span class="hidden sm:inline">Add</span>
+            </button>
+          </div>
+        </div>
+        <div id="leaderboardStrip" class="mt-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </div>
+
+      <!-- Main Scrollable Content Area -->
+      <main class="flex-1 overflow-y-auto p-2 sm:p-3">
+        <!-- Quick Counter Container -->
+        <div id="quickModeContainer" class="max-w-5xl mx-auto"></div>
+
+        <!-- Scoresheet Container -->
+        <div id="sheetModeContainer" class="hidden max-w-full mx-auto"></div>
+      </main>
+    </div>
+
+    <!-- ========== BOARD MODE (Full-Screen Split Scoreboard) ========== -->
+    <div id="boardView" class="hidden fixed inset-0 z-40 flex flex-col bg-black overflow-hidden">
+      <!-- Auto-Adapting Split-Screen Player Grid -->
+      <div id="boardGrid" class="flex-1 min-h-0 w-full grid overflow-hidden"></div>
+
+      <!-- Dedicated Solid Black Bottom Footer Bar (Never Overlaps Tiles) -->
+      <footer class="shrink-0 w-full bg-black safe-pb pt-2 px-3 flex items-center justify-center relative border-t border-white/10">
+        <!-- Seamless Black Control Pill -->
+        <div class="relative flex items-center gap-1 bg-black border border-white/15 rounded-full px-3 py-1.5 text-white shadow-lg">
+          <!-- Timer -->
+          <button id="boardTimerBtn" data-action="toggle-timer" title="Tap to Start/Pause • Double-tap to Reset" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full hover:bg-white/10 transition">
+            <span id="boardTimerDot" class="w-2 h-2 rounded-full bg-white/40 transition-colors"></span>
+            <span id="boardTimerText" class="text-sm font-bold tabular-nums tracking-wide text-white">00:00</span>
+          </button>
+
+          <span class="w-px h-5 bg-white/20 mx-0.5"></span>
+
+          <!-- Lock Toggle -->
+          <button id="boardLockBtn" data-action="toggle-lock" title="Lock / Unlock Scores" class="p-2 rounded-full hover:bg-white/10 text-white transition">
+            <i data-lucide="unlock" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Undo -->
+          <button id="boardUndoBtn" data-action="undo" title="Undo Last Change" class="p-2 rounded-full hover:bg-white/10 text-white transition disabled:opacity-35">
+            <i data-lucide="undo-2" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Settings Gear -->
+          <button id="boardSettingsBtn" data-action="toggle-board-menu" title="Board Settings" class="p-2 rounded-full hover:bg-white/10 text-white transition">
+            <i data-lucide="settings" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Upward-Opening Settings Popover -->
+          <div id="boardSettingsMenu" class="hidden absolute bottom-full right-0 mb-3 w-60 bg-slate-900 text-white rounded-2xl shadow-2xl border border-white/15 py-1.5 z-50 sheet-up">
+            <button data-action="toggle-tap-mode" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between">
+              <span class="flex items-center gap-2"><i data-lucide="hand" class="w-4 h-4 text-sky-400"></i> Tap Style</span>
+              <span id="boardTapModeLabel" class="px-2 py-0.5 rounded bg-white/10 text-[11px] font-bold">Tap Menu</span>
+            </button>
+            <button data-action="toggle-auto-sort" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between">
+              <span class="flex items-center gap-2"><i data-lucide="arrow-up-down" class="w-4 h-4 text-amber-400"></i> Auto-sort by Rank</span>
+              <span id="boardAutoSortLabel" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">ON</span>
+            </button>
+            <button data-action="toggle-win-rule" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between">
+              <span class="flex items-center gap-2"><i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i> Win Rule</span>
+              <span id="boardWinRuleLabel" class="text-[11px] font-bold text-indigo-300">Highest</span>
+            </button>
+            <div class="my-1 border-t border-white/10"></div>
+            <button data-action="open-rooms" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center justify-between">
+              <span class="flex items-center gap-2"><i data-lucide="users" class="w-4 h-4 text-emerald-400"></i> Co-op Rooms</span>
+              <span id="boardRoomStatus" class="text-[11px] font-semibold text-white/60">Local</span>
+            </button>
+            <button data-action="open-tools" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2">
+              <i data-lucide="wrench" class="w-4 h-4 text-purple-400"></i> Game Night Tools
+            </button>
+            <button data-action="open-add-player" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2">
+              <i data-lucide="user-plus" class="w-4 h-4 text-sky-400"></i> Add Player
+            </button>
+            <div class="my-1 border-t border-white/10"></div>
+            <button data-action="set-mode" data-mode="quick" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2">
+              <i data-lucide="zap" class="w-4 h-4 text-yellow-400"></i> Switch to Quick Counter
+            </button>
+            <button data-action="set-mode" data-mode="sheet" class="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-white/10 flex items-center gap-2">
+              <i data-lucide="table" class="w-4 h-4 text-indigo-400"></i> Switch to Scoresheet
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+  </div>
+
+  <!-- ==================== MODALS & BOTTOM SHEETS ==================== -->
+
+  <!-- Minimal Score Adjustment Bottom Sheet -->
+  <div id="scoreAdjustModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 safe-pb sheet-up">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span id="adjustColorDot" class="w-4 h-4 rounded-full shrink-0"></span>
+          <div class="min-w-0">
+            <h3 id="adjustPlayerName" class="text-base font-bold truncate">Player</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Current score: <span id="adjustPlayerScore" class="font-bold text-slate-900 dark:text-white">0</span></p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button id="adjustEditPlayerBtn" data-action="edit-current-adjust-player" title="Edit Player" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+          </button>
+          <button data-action="close-modal" data-modal="scoreAdjustModal" class="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-5 gap-1.5 mb-3">
+        <button data-action="apply-adjust-delta" data-delta="-5" class="py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-extrabold text-sm hover:brightness-95 active:scale-95 transition">-5</button>
+        <button data-action="apply-adjust-delta" data-delta="-1" class="py-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-extrabold text-sm hover:brightness-95 active:scale-95 transition">-1</button>
+        <button data-action="apply-adjust-delta" data-delta="1" class="py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-extrabold text-sm hover:brightness-95 active:scale-95 transition">+1</button>
+        <button data-action="apply-adjust-delta" data-delta="5" class="py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-extrabold text-sm hover:brightness-95 active:scale-95 transition">+5</button>
+        <button data-action="apply-adjust-delta" data-delta="10" class="py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-extrabold text-sm hover:brightness-95 active:scale-95 transition">+10</button>
+      </div>
+
+      <form id="adjustCustomForm" class="flex items-center gap-2">
+        <input
+          id="adjustCustomInput"
+          type="number"
+          inputmode="numeric"
+          placeholder="Custom ± amount (e.g. 15 or -7)"
+          class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">Add</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit Player Modal -->
+  <div id="playerModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 safe-pb sheet-up">
+      <div class="flex items-center justify-between mb-3">
+        <h3 id="playerModalTitle" class="text-base font-bold">Add Player</h3>
+        <button data-action="close-modal" data-modal="playerModal" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="playerForm" class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Player Name</label>
+          <input id="playerNameInput" type="text" maxlength="24" required placeholder="e.g. Taylor" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">Tile Color</label>
+          <div id="playerColorPicker" class="grid grid-cols-6 gap-2"></div>
+        </div>
+        <div class="flex items-center gap-2 pt-2">
+          <button id="deletePlayerBtn" type="button" data-action="delete-editing-player" class="hidden px-3 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-sm font-bold hover:brightness-95">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+          </button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition">Save Player</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Co-op Rooms Modal (Discord-style) -->
+  <div id="roomsModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="w-full sm:max-w-md max-h-[88dvh] flex flex-col bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden sheet-up">
+      <div class="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="users" class="w-5 h-5 text-emerald-500"></i>
+          <h3 class="text-base font-bold">Co-op Rooms</h3>
+        </div>
+        <button data-action="close-modal" data-modal="roomsModal" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-4 space-y-4 safe-pb">
+        <!-- Active Status Banner -->
+        <div id="roomStatusBanner" class="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs"></div>
+
+        <!-- Create / Join Actions -->
+        <div class="grid grid-cols-1 gap-2">
+          <button data-action="create-room" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 transition">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i> Create New Party Room
+          </button>
+          <form id="joinRoomForm" class="flex items-center gap-2">
+            <input id="joinRoomCodeInput" type="text" maxlength="6" placeholder="ENTER 6-CHAR CODE" class="flex-1 px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-sm font-bold uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold">Join</button>
+          </form>
+        </div>
+
+        <!-- Claim Player Section (Self-Scoring) -->
+        <div>
+          <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">I am... (Self-Scoring Badge)</h4>
+          <div id="claimPlayerList" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Recent Rooms List -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Your Rooms</h4>
+            <button data-action="switch-local" class="text-xs font-semibold text-indigo-600 dark:text-indigo-400 hover:underline">Switch to Local (Solo)</button>
+          </div>
+          <div id="recentRoomsList" class="space-y-1.5"></div>
+        </div>
+
+        <p id="firebaseNotice" class="hidden text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 p-2.5 rounded-lg">
+          Running in offline local room mode. Connect Firebase config to sync live across multiple phones.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Night Tools Modal -->
+  <div id="toolsModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="w-full sm:max-w-sm bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 safe-pb sheet-up">
+      <div class="flex items-center justify-between mb-3">
+        <div class="flex items-center gap-2">
+          <i data-lucide="wrench" class="w-5 h-5 text-purple-500"></i>
+          <h3 class="text-base font-bold">Game Night Tools</h3>
+        </div>
+        <button data-action="close-modal" data-modal="toolsModal" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Dice Roller -->
+      <div class="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 mb-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Dice Roller</span>
+          <span id="diceResult" class="text-2xl font-black text-indigo-600 dark:text-indigo-400 tabular-nums">—</span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5 mb-2">
+          <button data-action="roll-dice" data-sides="6" class="py-2 rounded-xl bg-white dark:bg-slate-700 font-bold text-xs shadow-sm active:scale-95">D6</button>
+          <button data-action="roll-dice" data-sides="10" class="py-2 rounded-xl bg-white dark:bg-slate-700 font-bold text-xs shadow-sm active:scale-95">D10</button>
+          <button data-action="roll-dice" data-sides="12" class="py-2 rounded-xl bg-white dark:bg-slate-700 font-bold text-xs shadow-sm active:scale-95">D12</button>
+          <button data-action="roll-dice" data-sides="20" class="py-2 rounded-xl bg-white dark:bg-slate-700 font-bold text-xs shadow-sm active:scale-95">D20</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <input id="customDiceSides" type="number" min="2" max="1000" value="100" class="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-700 text-xs font-bold" />
+          <button data-action="roll-custom-dice" class="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold">Roll Custom</button>
+        </div>
+      </div>
+
+      <!-- Coin Flip & First Player Picker -->
+      <div class="grid grid-cols-2 gap-2">
+        <button data-action="flip-coin" class="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:brightness-95 text-center transition">
+          <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Coin Flip</div>
+          <div id="coinResult" class="text-lg font-black text-amber-500">Flip</div>
+        </button>
+        <button data-action="pick-first" class="p-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:brightness-95 text-center transition">
+          <div class="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Who's First?</div>
+          <div id="firstPlayerResult" class="text-lg font-black text-emerald-500 truncate">Pick</div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Match History Modal -->
+  <div id="historyModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4">
+    <div class="w-full sm:max-w-md max-h-[82dvh] flex flex-col bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden sheet-up">
+      <div class="shrink-0 flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800">
+        <div class="flex items-center gap-2">
+          <i data-lucide="history" class="w-5 h-5 text-indigo-500"></i>
+          <h3 class="text-base font-bold">Match History</h3>
+        </div>
+        <button data-action="close-modal" data-modal="historyModal" class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="historyList" class="flex-1 overflow-y-auto p-4 space-y-2.5 safe-pb"></div>
+    </div>
+  </div>
+
+  <!-- Custom Confirmation Modal (No alert/confirm) -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4">
+    <div class="w-full max-w-xs bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-4 sheet-up">
+      <h3 id="confirmTitle" class="text-base font-bold mb-1">Confirm</h3>
+      <p id="confirmMessage" class="text-xs text-slate-500 dark:text-slate-400 mb-4"></p>
+      <div class="flex items-center justify-end gap-2">
+        <button data-action="close-modal" data-modal="confirmModal" class="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">Cancel</button>
+        <button id="confirmOkBtn" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification (with optional Undo button) -->
+  <div id="toastContainer" class="fixed top-3 left-1/2 -translate-x-1/2 z-[70] pointer-events-none flex flex-col items-center gap-2 w-full max-w-xs px-3"></div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ---------- Safe Helpers ----------
+      function safeGetStorage(key, fallback) {
+        try {
+          const raw = window.localStorage.getItem(key);
+          return raw ? JSON.parse(raw) : fallback;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function safeSetStorage(key, value) {
+        try {
+          window.localStorage.setItem(key, JSON.stringify(value));
+        } catch (e) {
+          // Ignore quota or privacy mode errors
+        }
+      }
+
+      function refreshIcons() {
+        try {
+          if (window.lucide && typeof window.lucide.createIcons === 'function') {
+            window.lucide.createIcons();
+          }
+        } catch (e) {
+          // Safe offline fallback
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function getContrastText(hex) {
+        const clean = String(hex || '#5b8def').replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16) || 0;
+        const g = parseInt(clean.substring(2, 4), 16) || 0;
+        const b = parseInt(clean.substring(4, 6), 16) || 0;
+        const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+        return luminance > 0.62 ? '#0f172a' : '#ffffff';
+      }
+
+      function generateId(prefix) {
+        return (prefix || 'id') + '_' + Math.random().toString(36).slice(2, 9);
+      }
+
+      function generateRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) {
+          code += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return code;
+      }
+
+      function copyTextSafe(text) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      // ---------- Palette & Default Demo Data ----------
+      const PALETTE = [
+        '#5b8def', // Blue (Alex)
+        '#f07178', // Coral Red (Sam)
+        '#0e3a5d', // Deep Navy (Mia)
+        '#f3a6e1', // Soft Pink (Jordan)
+        '#f59e0b', // Amber
+        '#10b981', // Emerald
+        '#8b5cf6', // Violet
+        '#06b6d4', // Cyan
+        '#ef4444', // Red
+        '#84cc16', // Lime
+        '#f97316', // Orange
+        '#334155'  // Slate
+      ];
+
+      function createDefaultState() {
+        return {
+          gameName: 'Game Night',
+          mode: 'quick',           // 'board' | 'quick' | 'sheet'
+          quickLayout: 'list',     // 'list' (single-line) | 'grid'
+          winRule: 'highest',      // 'highest' | 'lowest'
+          isLocked: false,
+          tapMode: 'menu',         // 'menu' (bottom sheet) | 'split' (+1/-1)
+          boardAutoSort: true,     // auto-rearrange Board Mode tiles by rank
+          leaderboardOpen: true,
+          darkMode: false,
+          players: [
+            { id: 'p_alex', name: 'Alex', color: '#5b8def', quickScore: 2 },
+            { id: 'p_sam', name: 'Sam', color: '#f07178', quickScore: 6 },
+            { id: 'p_mia', name: 'Mia', color: '#0e3a5d', quickScore: 3 },
+            { id: 'p_jordan', name: 'Jordan', color: '#f3a6e1', quickScore: 5 }
+          ],
+          rounds: [
+            { id: 'r1', name: 'Round 1', scores: { p_alex: 2, p_sam: 6, p_mia: 3, p_jordan: 5 } }
+          ]
+        };
+      }
+
+      const STORAGE_KEY = 'tabletop_tally_state_v3';
+      const HISTORY_KEY = 'tabletop_tally_history_v3';
+      const ROOMS_KEY = 'tabletop_tally_recent_rooms_v3';
+      const CLAIM_KEY = 'tabletop_tally_claimed_player_v3';
+
+      let state = Object.assign(createDefaultState(), safeGetStorage(STORAGE_KEY, {}) || {});
+      if (!Array.isArray(state.players) || state.players.length === 0) {
+        state = createDefaultState();
+      }
+      if (!Array.isArray(state.rounds)) {
+        state.rounds = [{ id: 'r1', name: 'Round 1', scores: {} }];
+      }
+
+      let matchHistory = safeGetStorage(HISTORY_KEY, []);
+      if (!Array.isArray(matchHistory)) matchHistory = [];
+
+      let recentRooms = safeGetStorage(ROOMS_KEY, []);
+      if (!Array.isArray(recentRooms)) recentRooms = [];
+
+      let claimedPlayerId = safeGetStorage(CLAIM_KEY, null);
+      let currentRoomCode = null;
+      let firebaseAppReady = false;
+      let undoStack = [];
+      let lastBoardOrder = [];
+
+      // UI temporary state
+      let adjustPlayerId = null;
+      let editingPlayerId = null;
+      let selectedColor = PALETTE[4];
+      let confirmCallback = null;
+
+      // Timer state
+      let timerSeconds = 0;
+      let timerRunning = false;
+      let timerInterval = null;
+      let lastTimerTap = 0;
+
+      // ---------- Toast ----------
+      let toastTimer = null;
+      function showToast(message, showUndo) {
+        const container = document.getElementById('toastContainer');
+        if (!container) return;
+        container.innerHTML = '';
+        const el = document.createElement('div');
+        el.className = 'pointer-events-auto flex items-center gap-2.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-3.5 py-2 rounded-full shadow-xl text-xs font-semibold sheet-up';
+        el.innerHTML =
+          '<span>' + escapeHtml(message) + '</span>' +
+          (showUndo ? '<button id="toastUndoBtn" class="text-indigo-400 dark:text-indigo-600 font-extrabold underline">Undo</button>' : '');
+        container.appendChild(el);
+        if (showUndo) {
+          const btn = document.getElementById('toastUndoBtn');
+          if (btn) btn.addEventListener('click', function () {
+            undoLastChange();
+            container.innerHTML = '';
+          });
+        }
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          container.innerHTML = '';
+        }, 2800);
+      }
+
+      // ---------- Confirm Modal ----------
+      function openConfirm(title, message, onConfirm) {
+        document.getElementById('confirmTitle').textContent = title;
+        document.getElementById('confirmMessage').textContent = message;
+        confirmCallback = onConfirm;
+        document.getElementById('confirmModal').classList.remove('hidden');
+      }
+
+      // ---------- State Persistence & History ----------
+      function saveState() {
+        if (!currentRoomCode) {
+          safeSetStorage(STORAGE_KEY, state);
+        } else {
+          // Persist local copy of room state as offline fallback
+          safeSetStorage('tabletop_tally_room_' + currentRoomCode, {
+            gameName: state.gameName,
+            winRule: state.winRule,
+            players: state.players,
+            rounds: state.rounds,
+            updatedAt: Date.now()
+          });
+        }
+      }
+
+      function pushUndo() {
+        const snapshot = JSON.stringify({
+          players: state.players,
+          rounds: state.rounds
+        });
+        undoStack.push(snapshot);
+        if (undoStack.length > 20) undoStack.shift();
+      }
+
+      function undoLastChange() {
+        if (state.isLocked) {
+          showToast('Scores are locked', false);
+          return;
+        }
+        if (undoStack.length === 0) return;
+        const prev = JSON.parse(undoStack.pop());
+        state.players = prev.players;
+        state.rounds = prev.rounds;
+        saveState();
+        render();
+        showToast('Undid last change', false);
+      }
+
+      // ---------- Score Calculations ----------
+      function getPlayerTotal(player) {
+        if (state.mode === 'sheet') {
+          return state.rounds.reduce(function (sum, r) {
+            const val = Number(r.scores && r.scores[player.id]);
+            return sum + (isNaN(val) ? 0 : val);
+          }, 0);
+        }
+        return Number(player.quickScore) || 0;
+      }
+
+      function getRankedPlayers() {
+        const withMeta = state.players.map(function (p, index) {
+          return {
+            player: p,
+            index: index,
+            total: getPlayerTotal(p)
+          };
+        });
+        withMeta.sort(function (a, b) {
+          if (a.total !== b.total) {
+            return state.winRule === 'highest' ? b.total - a.total : a.total - b.total;
+          }
+          return a.index - b.index; // stable tie-break
+        });
+        return withMeta;
+      }
+
+      function updateQuickScore(playerId, delta, skipToast) {
+        if (state.isLocked) {
+          showToast('Unlock scores to edit', false);
+          return;
+        }
+        const player = state.players.find(function (p) { return p.id === playerId; });
+        if (!player) return;
+        pushUndo();
+        const prev = Number(player.quickScore) || 0;
+        player.quickScore = prev + delta;
+        saveState();
+        render();
+        if (!skipToast) {
+          const sign = delta > 0 ? '+' : '';
+          showToast(player.name + ' ' + sign + delta + ' → ' + player.quickScore, true);
+        }
+      }
+
+      // ---------- Theme ----------
+      function applyTheme() {
+        const html = document.documentElement;
+        if (state.darkMode) {
+          html.classList.add('dark');
+        } else {
+          html.classList.remove('dark');
+        }
+        const btn = document.getElementById('themeToggleBtn');
+        if (btn) {
+          btn.innerHTML = '<i data-lucide="' + (state.darkMode ? 'sun' : 'moon') + '" class="w-4 h-4"></i>';
+        }
+      }
+
+      // ---------- Timer ----------
+      function formatTimer(sec) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+      }
+
+      function renderTimer() {
+        const txt = document.getElementById('boardTimerText');
+        const dot = document.getElementById('boardTimerDot');
+        if (txt) txt.textContent = formatTimer(timerSeconds);
+        if (dot) {
+          dot.className = 'w-2 h-2 rounded-full transition-colors ' + (timerRunning ? 'bg-emerald-400 animate-pulse' : 'bg-white/40');
+        }
+      }
+
+      function toggleTimer() {
+        const now = Date.now();
+        if (now - lastTimerTap < 320) {
+          // Double-tap resets timer
+          clearInterval(timerInterval);
+          timerInterval = null;
+          timerRunning = false;
+          timerSeconds = 0;
+          renderTimer();
+          showToast('Timer reset', false);
+          lastTimerTap = 0;
+          return;
+        }
+        lastTimerTap = now;
+        if (timerRunning) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+          timerRunning = false;
+        } else {
+          timerRunning = true;
+          timerInterval = setInterval(function () {
+            timerSeconds += 1;
+            renderTimer();
+          }, 1000);
+        }
+        renderTimer();
+      }
+
+      // ---------- Render Functions ----------
+      function renderHeaderAndControls() {
+        const gameInput = document.getElementById('gameNameInput');
+        if (gameInput && document.activeElement !== gameInput) {
+          gameInput.value = state.gameName || 'Game Night';
+        }
+
+        // Mode buttons
+        document.querySelectorAll('.mode-btn').forEach(function (btn) {
+          const active = btn.getAttribute('data-mode') === state.mode;
+          btn.className = 'mode-btn px-2 py-1 rounded-md text-xs font-semibold flex items-center gap-1 transition ' +
+            (active
+              ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm'
+              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white');
+        });
+
+        // Quick layout buttons
+        const qlToggle = document.getElementById('quickLayoutToggle');
+        if (qlToggle) {
+          qlToggle.classList.toggle('hidden', state.mode !== 'quick');
+        }
+        document.querySelectorAll('.quick-layout-btn').forEach(function (btn) {
+          const active = btn.getAttribute('data-layout') === state.quickLayout;
+          btn.className = 'quick-layout-btn p-1 rounded transition ' +
+            (active ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-white shadow-sm' : 'text-slate-500 dark:text-slate-400');
+        });
+
+        // Lock icons
+        const lockIcon = state.isLocked ? 'lock' : 'unlock';
+        const hLock = document.getElementById('headerLockBtn');
+        const bLock = document.getElementById('boardLockBtn');
+        if (hLock) {
+          hLock.innerHTML = '<i data-lucide="' + lockIcon + '" class="w-4 h-4 ' + (state.isLocked ? 'text-amber-500' : '') + '"></i>';
+        }
+        if (bLock) {
+          bLock.innerHTML = '<i data-lucide="' + lockIcon + '" class="w-4 h-4 ' + (state.isLocked ? 'text-amber-400' : 'text-white') + '"></i>';
+        }
+
+        // Undo disabled state
+        const hUndo = document.getElementById('headerUndoBtn');
+        const bUndo = document.getElementById('boardUndoBtn');
+        if (hUndo) hUndo.disabled = undoStack.length === 0 || state.isLocked;
+        if (bUndo) bUndo.disabled = undoStack.length === 0 || state.isLocked;
+
+        // Room status dot
+        const roomDot = document.getElementById('headerRoomDot');
+        const bRoomStatus = document.getElementById('boardRoomStatus');
+        if (roomDot) roomDot.classList.toggle('hidden', !currentRoomCode);
+        if (bRoomStatus) bRoomStatus.textContent = currentRoomCode ? currentRoomCode : 'Local';
+
+        // Win rule labels
+        const winLabel = state.winRule === 'highest' ? 'Highest' : 'Lowest';
+        const winFull = state.winRule === 'highest' ? 'Highest Wins' : 'Lowest Wins';
+        document.getElementById('menuWinRuleLabel').textContent = winLabel;
+        document.getElementById('quickWinRuleText').textContent = winFull;
+        document.getElementById('boardWinRuleLabel').textContent = winLabel;
+
+        // Board settings labels
+        document.getElementById('boardTapModeLabel').textContent = state.tapMode === 'split' ? 'Tap +/-' : 'Tap Menu';
+        const sortLabel = document.getElementById('boardAutoSortLabel');
+        if (sortLabel) {
+          sortLabel.textContent = state.boardAutoSort ? 'ON' : 'OFF';
+          sortLabel.className = 'px-2 py-0.5 rounded text-[11px] font-bold ' +
+            (state.boardAutoSort ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-white/60');
+        }
+      }
+
+      function renderLeaderboard() {
+        const strip = document.getElementById('leaderboardStrip');
+        const chevron = document.getElementById('leaderboardChevron');
+        if (!strip) return;
+        strip.classList.toggle('hidden', !state.leaderboardOpen);
+        if (chevron) {
+          chevron.setAttribute('data-lucide', state.leaderboardOpen ? 'chevron-up' : 'chevron-down');
+        }
+        if (!state.leaderboardOpen) return;
+
+        const ranked = getRankedPlayers();
+        const topScore = ranked[0] ? ranked[0].total : 0;
+        const hasDiff = ranked.length > 1 && ranked.some(function (r) { return r.total !== topScore; });
+
+        strip.innerHTML = ranked.map(function (entry, idx) {
+          const p = entry.player;
+          const isLeader = hasDiff && entry.total === topScore;
+          return (
+            '<div class="shrink-0 flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs border ' +
+            (isLeader
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700'
+              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700') + '">' +
+              '<span class="text-[11px] font-bold text-slate-400">#' + (idx + 1) + '</span>' +
+              '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:' + escapeHtml(p.color) + '"></span>' +
+              (isLeader ? '<i data-lucide="crown" class="w-3 h-3 text-amber-500"></i>' : '') +
+              '<span class="font-semibold truncate max-w-[80px]">' + escapeHtml(p.name) + '</span>' +
+              '<span class="font-black tabular-nums">' + entry.total + '</span>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      function renderQuickMode() {
+        const container = document.getElementById('quickModeContainer');
+        if (!container) return;
+
+        const ranked = getRankedPlayers();
+        const rankMap = {};
+        ranked.forEach(function (entry, idx) {
+          rankMap[entry.player.id] = idx + 1;
+        });
+        const topScore = ranked[0] ? ranked[0].total : 0;
+        const hasDiff = ranked.length > 1 && ranked.some(function (r) { return r.total !== topScore; });
+
+        if (state.quickLayout === 'grid') {
+          container.className = 'max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2';
+          container.innerHTML = state.players.map(function (p) {
+            const total = Number(p.quickScore) || 0;
+            const rank = rankMap[p.id] || 1;
+            const isLeader = hasDiff && total === topScore;
+            const isYou = claimedPlayerId === p.id;
+            return (
+              '<div class="bg-white dark:bg-slate-900 rounded-2xl border ' +
+                (isLeader ? 'border-amber-300 dark:border-amber-700' : 'border-slate-200 dark:border-slate-800') +
+                ' overflow-hidden shadow-sm flex flex-col">' +
+                '<div class="h-1.5 w-full" style="background-color:' + escapeHtml(p.color) + '"></div>' +
+                '<div class="p-2.5 flex flex-col gap-2">' +
+                  '<div class="flex items-center justify-between gap-1">' +
+                    '<button data-action="edit-player" data-id="' + escapeHtml(p.id) + '" class="flex items-center gap-1.5 min-w-0 text-left">' +
+                      '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:' + escapeHtml(p.color) + '"></span>' +
+                      '<span class="text-xs font-bold truncate">' + escapeHtml(p.name) + '</span>' +
+                      (isYou ? '<span class="px-1 rounded bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold">YOU</span>' : '') +
+                    '</button>' +
+                    '<span class="text-[11px] font-bold flex items-center gap-0.5 ' + (isLeader ? 'text-amber-500' : 'text-slate-400') + '">' +
+                      (isLeader ? '<i data-lucide="crown" class="w-3 h-3"></i>' : '') + '#' + rank +
+                    '</span>' +
+                  '</div>' +
+                  '<button data-action="open-adjust" data-id="' + escapeHtml(p.id) + '" class="text-3xl font-black tabular-nums text-center py-1 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 transition">' + total + '</button>' +
+                  '<div class="grid grid-cols-3 gap-1">' +
+                    '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="-1" class="py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold text-xs active:scale-95 transition">-1</button>' +
+                    '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="1" class="py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-bold text-xs active:scale-95 transition">+1</button>' +
+                    '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="5" class="py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-bold text-xs active:scale-95 transition">+5</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        } else {
+          // Ultra-compact single-line horizontal rows (DEFAULT)
+          container.className = 'max-w-3xl mx-auto flex flex-col gap-1.5';
+          container.innerHTML = state.players.map(function (p) {
+            const total = Number(p.quickScore) || 0;
+            const rank = rankMap[p.id] || 1;
+            const isLeader = hasDiff && total === topScore;
+            const isYou = claimedPlayerId === p.id;
+            return (
+              '<div class="flex items-center gap-2 bg-white dark:bg-slate-900 rounded-xl border ' +
+                (isLeader ? 'border-amber-300 dark:border-amber-700' : 'border-slate-200 dark:border-slate-800') +
+                ' px-2 py-1.5 shadow-sm">' +
+                '<button data-action="edit-player" data-id="' + escapeHtml(p.id) + '" class="flex items-center gap-1.5 min-w-0 flex-1 text-left">' +
+                  '<span class="w-3 h-3 rounded-full shrink-0" style="background-color:' + escapeHtml(p.color) + '"></span>' +
+                  '<span class="text-sm font-bold truncate">' + escapeHtml(p.name) + '</span>' +
+                  (isYou ? '<span class="shrink-0 px-1 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900 text-emerald-700 dark:text-emerald-300 text-[9px] font-extrabold leading-none">YOU</span>' : '') +
+                  '<span class="shrink-0 text-[11px] font-bold flex items-center gap-0.5 ' + (isLeader ? 'text-amber-500' : 'text-slate-400') + '">' +
+                    (isLeader ? '<i data-lucide="crown" class="w-3 h-3"></i>' : '') + '#' + rank +
+                  '</span>' +
+                '</button>' +
+                '<div class="text-lg font-black tabular-nums min-w-[34px] text-right pr-1">' + total + '</div>' +
+                '<div class="flex items-center gap-1 shrink-0">' +
+                  '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="-1" class="w-8 h-8 rounded-lg bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 font-bold text-xs active:scale-95 transition">-1</button>' +
+                  '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="1" class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-bold text-xs active:scale-95 transition">+1</button>' +
+                  '<button data-action="quick-delta" data-id="' + escapeHtml(p.id) + '" data-delta="5" class="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 font-bold text-xs active:scale-95 transition">+5</button>' +
+                  '<button data-action="open-adjust" data-id="' + escapeHtml(p.id) + '" title="Custom Score Adjustment" class="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 font-extrabold text-sm active:scale-95 transition">±</button>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        }
+      }
+
+      function renderSheetMode() {
+        const container = document.getElementById('sheetModeContainer');
+        if (!container) return;
+
+        const headerCells = state.players.map(function (p) {
+          return (
+            '<th class="sticky top-0 z-10 bg-slate-100 dark:bg-slate-800 px-2 py-2 text-center text-xs font-bold border-b border-slate-200 dark:border-slate-700 min-w-[76px]">' +
+              '<button data-action="edit-player" data-id="' + escapeHtml(p.id) + '" class="inline-flex items-center gap-1 max-w-full">' +
+                '<span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:' + escapeHtml(p.color) + '"></span>' +
+                '<span class="truncate">' + escapeHtml(p.name) + '</span>' +
+              '</button>' +
+            '</th>'
+          );
+        }).join('');
+
+        const bodyRows = state.rounds.map(function (r) {
+          const cells = state.players.map(function (p) {
+            const val = (r.scores && r.scores[p.id] !== undefined) ? r.scores[p.id] : '';
+            return (
+              '<td class="p-1 border-b border-slate-100 dark:border-slate-800">' +
+                '<input type="number" inputmode="numeric" data-sheet-round="' + escapeHtml(r.id) + '" data-sheet-player="' + escapeHtml(p.id) + '" ' +
+                'value="' + escapeHtml(val) + '" placeholder="0" ' + (state.isLocked ? 'disabled ' : '') +
+                'class="w-full text-center text-sm font-bold tabular-nums py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-60" />' +
+              '</td>'
+            );
+          }).join('');
+          return (
+            '<tr>' +
+              '<td class="sticky left-0 z-10 bg-white dark:bg-slate-900 px-2 py-1 border-b border-r border-slate-200 dark:border-slate-800 min-w-[105px]">' +
+                '<div class="flex items-center gap-1">' +
+                  '<input type="text" data-round-name="' + escapeHtml(r.id) + '" value="' + escapeHtml(r.name) + '" ' +
+                  'class="w-full text-xs font-semibold bg-transparent focus:outline-none focus:bg-slate-100 dark:focus:bg-slate-800 rounded px-1 py-1" />' +
+                  '<button data-action="delete-round" data-id="' + escapeHtml(r.id) + '" class="text-slate-300 hover:text-rose-500 p-0.5">' +
+                    '<i data-lucide="x" class="w-3.5 h-3.5"></i>' +
+                  '</button>' +
+                '</div>' +
+              '</td>' +
+              cells +
+            '</tr>'
+          );
+        }).join('');
+
+        const totalCells = state.players.map(function (p) {
+          const total = getPlayerTotal(p);
+          return '<td class="px-2 py-2.5 text-center text-base font-black tabular-nums border-t-2 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90">' + total + '</td>';
+        }).join('');
+
+        container.innerHTML =
+          '<div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-sm">' +
+            '<div class="overflow-x-auto">' +
+              '<table class="w-full border-collapse">' +
+                '<thead><tr>' +
+                  '<th class="sticky left-0 top-0 z-20 bg-slate-100 dark:bg-slate-800 px-2 py-2 text-left text-xs font-bold border-b border-r border-slate-200 dark:border-slate-700">Category</th>' +
+                  headerCells +
+                '</tr></thead>' +
+                '<tbody>' + bodyRows + '</tbody>' +
+                '<tfoot><tr>' +
+                  '<td class="sticky left-0 z-10 px-2 py-2.5 text-xs font-extrabold uppercase tracking-wider border-t-2 border-r border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90">Total</td>' +
+                  totalCells +
+                '</tr></tfoot>' +
+              '</table>' +
+            '</div>' +
+            '<div class="p-2 border-t border-slate-200 dark:border-slate-800">' +
+              '<button data-action="add-round" class="w-full py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition">' +
+                '<i data-lucide="plus" class="w-4 h-4"></i> Add Row' +
+              '</button>' +
+            '</div>' +
+          '</div>';
+      }
+
+      function renderBoardMode() {
+        const grid = document.getElementById('boardGrid');
+        if (!grid) return;
+
+        const ranked = getRankedPlayers();
+        const topScore = ranked[0] ? ranked[0].total : 0;
+        const hasDiff = ranked.length > 1 && ranked.some(function (r) { return r.total !== topScore; });
+
+        const displayPlayers = state.boardAutoSort
+          ? ranked.map(function (r) { return r.player; })
+          : state.players.slice();
+
+        const currentOrder = displayPlayers.map(function (p) { return p.id; });
+        const didReorder = lastBoardOrder.length === currentOrder.length &&
+          currentOrder.some(function (id, i) { return id !== lastBoardOrder[i]; });
+        lastBoardOrder = currentOrder;
+
+        const count = displayPlayers.length;
+        if (count === 1) {
+          grid.className = 'flex-1 min-h-0 w-full grid grid-cols-1 grid-rows-1 overflow-hidden';
+        } else if (count === 2) {
+          grid.className = 'flex-1 min-h-0 w-full grid grid-cols-1 sm:grid-cols-2 grid-rows-2 sm:grid-rows-1 overflow-hidden';
+        } else if (count <= 4) {
+          grid.className = 'flex-1 min-h-0 w-full grid grid-cols-2 grid-rows-2 overflow-hidden';
+        } else if (count <= 6) {
+          grid.className = 'flex-1 min-h-0 w-full grid grid-cols-2 sm:grid-cols-3 overflow-hidden';
+        } else {
+          grid.className = 'flex-1 min-h-0 w-full grid grid-cols-2 sm:grid-cols-4 overflow-hidden';
+        }
+
+        const scoreSize = count === 1
+          ? 'text-9xl'
+          : count <= 4
+            ? 'text-7xl sm:text-8xl'
+            : count <= 6
+              ? 'text-5xl sm:text-7xl'
+              : 'text-4xl sm:text-6xl';
+
+        grid.innerHTML = displayPlayers.map(function (p, idx) {
+          const hex = p.color || '#5b8def';
+          const fg = getContrastText(hex);
+          const total = Number(p.quickScore) || 0;
+          const isLeader = hasDiff && total === topScore;
+          const hintColor = fg === '#ffffff' ? 'rgba(255,255,255,0.45)' : 'rgba(15,23,42,0.4)';
+          const isOddLast = count >= 3 && count % 2 === 1 && idx === count - 1;
+
+          // Clean minimal tiles: NO #1, #2, #3, #4 corner rank badge text
+          return (
+            '<div data-action="board-tile" data-id="' + escapeHtml(p.id) + '" ' +
+              'style="background-color:' + escapeHtml(hex) + '; color:' + fg + ';" ' +
+              'class="relative w-full h-full flex flex-col items-center justify-center p-3 select-none transition-all duration-300 ' +
+              (didReorder ? 'board-tile-reorder ' : '') +
+              (isOddLast ? 'col-span-2 sm:col-span-1 ' : '') +
+              (p.id === claimedPlayerId ? 'ring-4 ring-inset ring-white/75 ' : '') +
+              (state.isLocked ? 'cursor-not-allowed' : 'cursor-pointer active:brightness-110') + '">' +
+              (state.tapMode === 'split' && !state.isLocked
+                ? '<span style="color:' + hintColor + ';" class="absolute top-3 text-xs font-extrabold tracking-widest pointer-events-none">+1</span>' +
+                  '<span style="color:' + hintColor + ';" class="absolute bottom-3 text-xs font-extrabold tracking-widest pointer-events-none">-1</span>'
+                : '') +
+              '<div class="' + scoreSize + ' font-black tabular-nums leading-none tracking-tight pointer-events-none">' + total + '</div>' +
+              '<div class="mt-2.5 flex items-center gap-1.5 text-base sm:text-lg font-bold tracking-wide pointer-events-none">' +
+                (isLeader ? '<i data-lucide="crown" class="w-4 h-4 sm:w-5 sm:h-5"></i>' : '') +
+                '<span class="truncate max-w-[160px]">' + escapeHtml(p.name) + '</span>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+      }
+
+      function render() {
+        applyTheme();
+        renderHeaderAndControls();
+
+        const stdView = document.getElementById('standardView');
+        const brdView = document.getElementById('boardView');
+        const quickEl = document.getElementById('quickModeContainer');
+        const sheetEl = document.getElementById('sheetModeContainer');
+
+        if (state.mode === 'board') {
+          stdView.classList.add('hidden');
+          brdView.classList.remove('hidden');
+          renderBoardMode();
+          renderTimer();
+        } else {
+          brdView.classList.add('hidden');
+          stdView.classList.remove('hidden');
+          renderLeaderboard();
+          if (state.mode === 'quick') {
+            quickEl.classList.remove('hidden');
+            sheetEl.classList.add('hidden');
+            renderQuickMode();
+          } else {
+            quickEl.classList.add('hidden');
+            sheetEl.classList.remove('hidden');
+            renderSheetMode();
+          }
+        }
+        refreshIcons();
+      }
+
+      // ---------- Modals Rendering ----------
+      function openAdjustModal(playerId) {
+        if (state.isLocked) {
+          showToast('Unlock scores to edit', false);
+          return;
+        }
+        const p = state.players.find(function (x) { return x.id === playerId; });
+        if (!p) return;
+        adjustPlayerId = p.id;
+        document.getElementById('adjustColorDot').style.backgroundColor = p.color;
+        document.getElementById('adjustPlayerName').textContent = p.name;
+        document.getElementById('adjustPlayerScore').textContent = Number(p.quickScore) || 0;
+        document.getElementById('adjustCustomInput').value = '';
+        document.getElementById('scoreAdjustModal').classList.remove('hidden');
+        refreshIcons();
+      }
+
+      function openPlayerModal(playerId) {
+        editingPlayerId = playerId || null;
+        const isEdit = Boolean(editingPlayerId);
+        document.getElementById('playerModalTitle').textContent = isEdit ? 'Edit Player' : 'Add Player';
+        const delBtn = document.getElementById('deletePlayerBtn');
+        delBtn.classList.toggle('hidden', !isEdit || state.players.length <= 1);
+
+        if (isEdit) {
+          const p = state.players.find(function (x) { return x.id === editingPlayerId; });
+          if (p) {
+            document.getElementById('playerNameInput').value = p.name;
+            selectedColor = p.color;
+          }
+        } else {
+          document.getElementById('playerNameInput').value = '';
+          selectedColor = PALETTE[state.players.length % PALETTE.length];
+        }
+        renderColorPicker();
+        document.getElementById('playerModal').classList.remove('hidden');
+        refreshIcons();
+      }
+
+      function renderColorPicker() {
+        const picker = document.getElementById('playerColorPicker');
+        if (!picker) return;
+        picker.innerHTML = PALETTE.map(function (hex) {
+          const active = hex.toLowerCase() === String(selectedColor).toLowerCase();
+          return '<button type="button" data-action="pick-color" data-color="' + hex + '" ' +
+            'style="background-color:' + hex + ';" ' +
+            'class="w-full aspect-square rounded-xl transition ' +
+            (active ? 'ring-4 ring-indigo-500 scale-105' : 'opacity-85 hover:opacity-100') + '"></button>';
+        }).join('');
+      }
+
+      function renderRoomsModal() {
+        const banner = document.getElementById('roomStatusBanner');
+        const claimList = document.getElementById('claimPlayerList');
+        const list = document.getElementById('recentRoomsList');
+        const notice = document.getElementById('firebaseNotice');
+
+        notice.classList.toggle('hidden', firebaseAppReady);
+
+        if (currentRoomCode) {
+          const shareUrl = window.location.href.split('?')[0] + '?room=' + currentRoomCode;
+          banner.innerHTML =
+            '<div class="flex items-center justify-between gap-2">' +
+              '<div>' +
+                '<div class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">' +
+                  '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> In Room' +
+                '</div>' +
+                '<div class="text-lg font-black tracking-widest">' + escapeHtml(currentRoomCode) + '</div>' +
+              '</div>' +
+              '<div class="flex items-center gap-1.5">' +
+                '<button data-action="copy-room-code" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-700 font-bold shadow-sm">Copy Code</button>' +
+                '<button data-action="copy-room-link" data-url="' + escapeHtml(shareUrl) + '" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white font-bold shadow-sm">Share Link</button>' +
+              '</div>' +
+            '</div>';
+        } else {
+          banner.innerHTML = '<div class="font-semibold text-slate-600 dark:text-slate-300">Currently in <span class="font-black">Local (Solo)</span> mode. Create or join a room to play together.</div>';
+        }
+
+        claimList.innerHTML = state.players.map(function (p) {
+          const isClaimed = claimedPlayerId === p.id;
+          return '<button data-action="claim-player" data-id="' + escapeHtml(p.id) + '" ' +
+            'class="px-2.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1.5 border transition ' +
+            (isClaimed
+              ? 'bg-emerald-600 text-white border-emerald-600'
+              : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-indigo-400') + '">' +
+            '<span class="w-2.5 h-2.5 rounded-full" style="background-color:' + escapeHtml(p.color) + '"></span>' +
+            escapeHtml(p.name) +
+            (isClaimed ? ' <span class="text-[10px]">(YOU)</span>' : '') +
+          '</button>';
+        }).join('');
+
+        if (recentRooms.length === 0) {
+          list.innerHTML = '<p class="text-xs text-slate-400 italic py-2">No recent rooms yet.</p>';
+        } else {
+          list.innerHTML = recentRooms.map(function (r) {
+            const active = currentRoomCode === r.code;
+            return '<div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border ' +
+              (active ? 'border-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50') + '">' +
+              '<button data-action="join-recent-room" data-code="' + escapeHtml(r.code) + '" class="flex-1 text-left min-w-0">' +
+                '<div class="text-xs font-black tracking-widest flex items-center gap-1.5">' +
+                  escapeHtml(r.code) +
+                  (active ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500 text-white text-[9px]">ACTIVE</span>' : '') +
+                '</div>' +
+                '<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">' + escapeHtml(r.name || 'Party Room') + '</div>' +
+              '</button>' +
+              '<div class="flex items-center gap-1 shrink-0">' +
+                '<button data-action="remove-room-local" data-code="' + escapeHtml(r.code) + '" title="Remove from list" class="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500">' +
+                  '<i data-lucide="x" class="w-4 h-4"></i>' +
+                '</button>' +
+                '<button data-action="delete-room-confirm" data-code="' + escapeHtml(r.code) + '" title="Delete Room" class="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-500">' +
+                  '<i data-lucide="trash-2" class="w-4 h-4"></i>' +
+                '</button>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+        }
+        refreshIcons();
+      }
+
+      function renderHistoryModal() {
+        const list = document.getElementById('historyList');
+        if (!list) return;
+        if (matchHistory.length === 0) {
+          list.innerHTML = '<div class="text-center py-8 text-xs text-slate-400">No saved matches yet. Tap <strong>⋮ → Finish &amp; Save</strong> after a game.</div>';
+          return;
+        }
+        list.innerHTML = matchHistory.map(function (m) {
+          const rows = (m.results || []).map(function (r, idx) {
+            return '<div class="flex items-center justify-between text-xs">' +
+              '<span class="flex items-center gap-1.5"><span class="text-slate-400 font-bold">#' + (idx + 1) + '</span>' +
+              '<span class="w-2 h-2 rounded-full" style="background-color:' + escapeHtml(r.color) + '"></span>' +
+              '<span class="font-semibold">' + escapeHtml(r.name) + '</span></span>' +
+              '<span class="font-black tabular-nums">' + r.score + '</span>' +
+            '</div>';
+          }).join('');
+          return '<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">' +
+            '<div class="flex items-center justify-between mb-2">' +
+              '<div>' +
+                '<div class="text-sm font-bold">' + escapeHtml(m.gameName) + '</div>' +
+                '<div class="text-[11px] text-slate-400">' + escapeHtml(m.date) + ' • ' + (m.winRule === 'highest' ? 'Highest Wins' : 'Lowest Wins') + '</div>' +
+              '</div>' +
+              '<button data-action="delete-history" data-id="' + escapeHtml(m.id) + '" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40">' +
+                '<i data-lucide="trash-2" class="w-4 h-4"></i>' +
+              '</button>' +
+            '</div>' +
+            '<div class="space-y-1">' + rows + '</div>' +
+          '</div>';
+        }).join('');
+        refreshIcons();
+      }
+
+      function addRecentRoom(code, name) {
+        recentRooms = recentRooms.filter(function (r) { return r.code !== code; });
+        recentRooms.unshift({ code: code, name: name || state.gameName });
+        if (recentRooms.length > 15) recentRooms = recentRooms.slice(0, 15);
+        safeSetStorage(ROOMS_KEY, recentRooms);
+      }
+
+      function switchToLocal() {
+        currentRoomCode = null;
+        const local = safeGetStorage(STORAGE_KEY, null);
+        if (local && Array.isArray(local.players) && local.players.length > 0) {
+          state = Object.assign(createDefaultState(), local);
+        }
+        render();
+        renderRoomsModal();
+        showToast('Switched to Local (Solo) mode', false);
+      }
+
+      function joinRoomByCode(rawCode) {
+        const code = String(rawCode || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (code.length < 4) {
+          showToast('Enter a valid room code', false);
+          return;
+        }
+        currentRoomCode = code;
+        const savedRoom = safeGetStorage('tabletop_tally_room_' + code, null);
+        if (savedRoom && Array.isArray(savedRoom.players)) {
+          state.gameName = savedRoom.gameName || state.gameName;
+          state.winRule = savedRoom.winRule || state.winRule;
+          state.players = savedRoom.players;
+          state.rounds = savedRoom.rounds || state.rounds;
+        }
+        addRecentRoom(code, state.gameName);
+        render();
+        renderRoomsModal();
+        showToast('Joined room ' + code, false);
+      }
+
+      // ---------- Global Event Delegation ----------
+      document.addEventListener('click', function (e) {
+        // Close popovers when clicking outside
+        if (!e.target.closest('#headerMoreBtn') && !e.target.closest('#headerMoreMenu')) {
+          document.getElementById('headerMoreMenu').classList.add('hidden');
+        }
+        if (!e.target.closest('#boardSettingsBtn') && !e.target.closest('#boardSettingsMenu')) {
+          document.getElementById('boardSettingsMenu').classList.add('hidden');
+        }
+
+        const btn = e.target.closest('[data-action]');
+        if (!btn) return;
+        const action = btn.getAttribute('data-action');
+
+        switch (action) {
+          case 'set-mode':
+            state.mode = btn.getAttribute('data-mode');
+            document.getElementById('boardSettingsMenu').classList.add('hidden');
+            saveState();
+            render();
+            break;
+
+          case 'set-quick-layout':
+            state.quickLayout = btn.getAttribute('data-layout');
+            saveState();
+            render();
+            break;
+
+          case 'toggle-leaderboard':
+            state.leaderboardOpen = !state.leaderboardOpen;
+            saveState();
+            render();
+            break;
+
+          case 'toggle-lock':
+            state.isLocked = !state.isLocked;
+            saveState();
+            render();
+            showToast(state.isLocked ? 'Scores locked' : 'Scores unlocked', false);
+            break;
+
+          case 'undo':
+            undoLastChange();
+            break;
+
+          case 'toggle-theme':
+            state.darkMode = !state.darkMode;
+            saveState();
+            render();
+            break;
+
+          case 'toggle-header-menu':
+            document.getElementById('headerMoreMenu').classList.toggle('hidden');
+            break;
+
+          case 'toggle-board-menu':
+            document.getElementById('boardSettingsMenu').classList.toggle('hidden');
+            break;
+
+          case 'toggle-win-rule':
+            state.winRule = state.winRule === 'highest' ? 'lowest' : 'highest';
+            saveState();
+            render();
+            showToast(state.winRule === 'highest' ? 'Highest score wins' : 'Lowest score wins', false);
+            break;
+
+          case 'toggle-tap-mode':
+            state.tapMode = state.tapMode === 'menu' ? 'split' : 'menu';
+            saveState();
+            render();
+            showToast(state.tapMode === 'split' ? 'Board tap: +1 / -1' : 'Board tap: Score menu', false);
+            break;
+
+          case 'toggle-auto-sort':
+            state.boardAutoSort = !state.boardAutoSort;
+            saveState();
+            render();
+            showToast(state.boardAutoSort ? 'Auto-sort ON' : 'Auto-sort OFF', false);
+            break;
+
+          case 'toggle-timer':
+            toggleTimer();
+            break;
+
+          case 'board-tile': {
+            const id = btn.getAttribute('data-id');
+            if (state.isLocked) {
+              showToast('Scores are locked', false);
+              break;
+            }
+            if (state.tapMode === 'split') {
+              const rect = btn.getBoundingClientRect();
+              const delta = (e.clientY - rect.top) < rect.height / 2 ? 1 : -1;
+              updateQuickScore(id, delta, false);
+            } else {
+              openAdjustModal(id);
+            }
+            break;
+          }
+
+          case 'quick-delta': {
+            const id = btn.getAttribute('data-id');
+            const delta = Number(btn.getAttribute('data-delta')) || 0;
+            updateQuickScore(id, delta, false);
+            break;
+          }
+
+          case 'open-adjust':
+            openAdjustModal(btn.getAttribute('data-id'));
+            break;
+
+          case 'apply-adjust-delta': {
+            const delta = Number(btn.getAttribute('data-delta')) || 0;
+            if (adjustPlayerId) {
+              updateQuickScore(adjustPlayerId, delta, false);
+              const p = state.players.find(function (x) { return x.id === adjustPlayerId; });
+              if (p) document.getElementById('adjustPlayerScore').textContent = Number(p.quickScore) || 0;
+            }
+            break;
+          }
+
+          case 'edit-current-adjust-player':
+            document.getElementById('scoreAdjustModal').classList.add('hidden');
+            if (adjustPlayerId) openPlayerModal(adjustPlayerId);
+            break;
+
+          case 'open-add-player':
+            document.getElementById('boardSettingsMenu').classList.add('hidden');
+            openPlayerModal(null);
+            break;
+
+          case 'edit-player':
+            openPlayerModal(btn.getAttribute('data-id'));
+            break;
+
+          case 'pick-color':
+            selectedColor = btn.getAttribute('data-color');
+            renderColorPicker();
+            break;
+
+          case 'delete-editing-player':
+            if (editingPlayerId && state.players.length > 1) {
+              pushUndo();
+              state.players = state.players.filter(function (p) { return p.id !== editingPlayerId; });
+              if (claimedPlayerId === editingPlayerId) {
+                claimedPlayerId = null;
+                safeSetStorage(CLAIM_KEY, null);
+              }
+              document.getElementById('playerModal').classList.add('hidden');
+              saveState();
+              render();
+              showToast('Player removed', true);
+            }
+            break;
+
+          case 'add-round':
+            if (state.isLocked) { showToast('Unlock scores to edit', false); break; }
+            pushUndo();
+            state.rounds.push({ id: generateId('r'), name: 'Round ' + (state.rounds.length + 1), scores: {} });
+            saveState();
+            render();
+            break;
+
+          case 'delete-round': {
+            if (state.isLocked) { showToast('Unlock scores to edit', false); break; }
+            const rid = btn.getAttribute('data-id');
+            if (state.rounds.length <= 1) { showToast('Keep at least 1 row', false); break; }
+            pushUndo();
+            state.rounds = state.rounds.filter(function (r) { return r.id !== rid; });
+            saveState();
+            render();
+            break;
+          }
+
+          case 'open-rooms':
+            document.getElementById('boardSettingsMenu').classList.add('hidden');
+            renderRoomsModal();
+            document.getElementById('roomsModal').classList.remove('hidden');
+            break;
+
+          case 'create-room': {
+            const code = generateRoomCode();
+            currentRoomCode = code;
+            addRecentRoom(code, state.gameName);
+            saveState();
+            render();
+            renderRoomsModal();
+            showToast('Created room ' + code, false);
+            break;
+          }
+
+          case 'join-recent-room':
+            joinRoomByCode(btn.getAttribute('data-code'));
+            break;
+
+          case 'switch-local':
+            switchToLocal();
+            break;
+
+          case 'copy-room-code':
+            if (currentRoomCode && copyTextSafe(currentRoomCode)) {
+              showToast('Copied code ' + currentRoomCode, false);
+            }
+            break;
+
+          case 'copy-room-link':
+            if (copyTextSafe(btn.getAttribute('data-url'))) {
+              showToast('Invite link copied', false);
+            }
+            break;
+
+          case 'claim-player': {
+            const pid = btn.getAttribute('data-id');
+            claimedPlayerId = claimedPlayerId === pid ? null : pid;
+            safeSetStorage(CLAIM_KEY, claimedPlayerId);
+            render();
+            renderRoomsModal();
+            break;
+          }
+
+          case 'remove-room-local': {
+            const code = btn.getAttribute('data-code');
+            recentRooms = recentRooms.filter(function (r) { return r.code !== code; });
+            safeSetStorage(ROOMS_KEY, recentRooms);
+            if (currentRoomCode === code) {
+              switchToLocal();
+            } else {
+              renderRoomsModal();
+            }
+            showToast('Removed from list', false);
+            break;
+          }
+
+          case 'delete-room-confirm': {
+            const code = btn.getAttribute('data-code');
+            openConfirm('Delete Room ' + code + '?', 'This permanently deletes the room data and removes it from your list.', function () {
+              try { window.localStorage.removeItem('tabletop_tally_room_' + code); } catch (err) {}
+              recentRooms = recentRooms.filter(function (r) { return r.code !== code; });
+              safeSetStorage(ROOMS_KEY, recentRooms);
+              if (currentRoomCode === code) switchToLocal();
+              else renderRoomsModal();
+              showToast('Deleted room ' + code, false);
+            });
+            break;
+          }
+
+          case 'open-tools':
+            document.getElementById('boardSettingsMenu').classList.add('hidden');
+            document.getElementById('toolsModal').classList.remove('hidden');
+            break;
+
+          case 'roll-dice': {
+            const sides = Number(btn.getAttribute('data-sides')) || 6;
+            document.getElementById('diceResult').textContent = (Math.floor(Math.random() * sides) + 1) + ' (D' + sides + ')';
+            break;
+          }
+
+          case 'roll-custom-dice': {
+            const sides = Math.max(2, Number(document.getElementById('customDiceSides').value) || 100);
+            document.getElementById('diceResult').textContent = (Math.floor(Math.random() * sides) + 1) + ' (D' + sides + ')';
+            break;
+          }
+
+          case 'flip-coin':
+            document.getElementById('coinResult').textContent = Math.random() < 0.5 ? 'Heads' : 'Tails';
+            break;
+
+          case 'pick-first': {
+            if (state.players.length > 0) {
+              const chosen = state.players[Math.floor(Math.random() * state.players.length)];
+              document.getElementById('firstPlayerResult').textContent = chosen.name;
+            }
+            break;
+          }
+
+          case 'open-history':
+            document.getElementById('headerMoreMenu').classList.add('hidden');
+            renderHistoryModal();
+            document.getElementById('historyModal').classList.remove('hidden');
+            break;
+
+          case 'delete-history': {
+            const id = btn.getAttribute('data-id');
+            matchHistory = matchHistory.filter(function (m) { return m.id !== id; });
+            safeSetStorage(HISTORY_KEY, matchHistory);
+            renderHistoryModal();
+            break;
+          }
+
+          case 'finish-game': {
+            document.getElementById('headerMoreMenu').classList.add('hidden');
+            const ranked = getRankedPlayers();
+            matchHistory.unshift({
+              id: generateId('m'),
+              gameName: state.gameName || 'Game Night',
+              winRule: state.winRule,
+              date: new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }),
+              results: ranked.map(function (r) {
+                return { name: r.player.name, color: r.player.color, score: r.total };
+              })
+            });
+            safeSetStorage(HISTORY_KEY, matchHistory);
+            showToast('Match saved to history', false);
+            break;
+          }
+
+          case 'reset-scores':
+            document.getElementById('headerMoreMenu').classList.add('hidden');
+            openConfirm('Reset All Scores?', 'This sets every player score back to 0.', function () {
+              pushUndo();
+              state.players.forEach(function (p) { p.quickScore = 0; });
+              state.rounds = [{ id: generateId('r'), name: 'Round 1', scores: {} }];
+              saveState();
+              render();
+              showToast('Scores reset', true);
+            });
+            break;
+
+          case 'close-modal':
+            document.getElementById(btn.getAttribute('data-modal')).classList.add('hidden');
+            break;
+        }
+      });
+
+      // Confirm button handler
+      document.getElementById('confirmOkBtn').addEventListener('click', function () {
+        document.getElementById('confirmModal').classList.add('hidden');
+        if (typeof confirmCallback === 'function') {
+          confirmCallback();
+          confirmCallback = null;
+        }
+      });
+
+      // Editable Game Name
+      document.getElementById('gameNameInput').addEventListener('input', function (e) {
+        state.gameName = e.target.value;
+        saveState();
+      });
+
+      // Adjust Custom Score Form
+      document.getElementById('adjustCustomForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const input = document.getElementById('adjustCustomInput');
+        const val = Number(input.value);
+        if (!isNaN(val) && val !== 0 && adjustPlayerId) {
+          updateQuickScore(adjustPlayerId, val, false);
+          document.getElementById('scoreAdjustModal').classList.add('hidden');
+        }
+      });
+
+      // Add / Edit Player Form
+      document.getElementById('playerForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const name = document.getElementById('playerNameInput').value.trim();
+        if (!name) return;
+        pushUndo();
+        if (editingPlayerId) {
+          const p = state.players.find(function (x) { return x.id === editingPlayerId; });
+          if (p) {
+            p.name = name;
+            p.color = selectedColor;
+          }
+        } else {
+          state.players.push({ id: generateId('p'), name: name, color: selectedColor, quickScore: 0 });
+        }
+        document.getElementById('playerModal').classList.add('hidden');
+        saveState();
+        render();
+      });
+
+      // Join Room Form
+      document.getElementById('joinRoomForm').addEventListener('submit', function (e) {
+        e.preventDefault();
+        const input = document.getElementById('joinRoomCodeInput');
+        joinRoomByCode(input.value);
+        input.value = '';
+      });
+
+      // Scoresheet input listeners (delegated)
+      document.addEventListener('input', function (e) {
+        const roundNameId = e.target.getAttribute('data-round-name');
+        if (roundNameId) {
+          const r = state.rounds.find(function (x) { return x.id === roundNameId; });
+          if (r) {
+            r.name = e.target.value;
+            saveState();
+          }
+          return;
+        }
+        const sheetRound = e.target.getAttribute('data-sheet-round');
+        const sheetPlayer = e.target.getAttribute('data-sheet-player');
+        if (sheetRound && sheetPlayer && !state.isLocked) {
+          const r = state.rounds.find(function (x) { return x.id === sheetRound; });
+          if (r) {
+            if (!r.scores) r.scores = {};
+            r.scores[sheetPlayer] = e.target.value === '' ? 0 : Number(e.target.value);
+            saveState();
+            renderLeaderboard();
+            // Update only footer totals without losing input focus
+            const tfootCells = document.querySelectorAll('#sheetModeContainer tfoot td');
+            state.players.forEach(function (p, i) {
+              if (tfootCells[i + 1]) {
+                tfootCells[i + 1].textContent = getPlayerTotal(p);
+              }
+            });
+          }
+        }
+      });
+
+      // Check URL ?room=CODE auto-join
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const roomParam = params.get('room');
+        if (roomParam) {
+          joinRoomByCode(roomParam);
+        }
+      } catch (e) {
+        // Ignore URL parsing issues
+      }
+
+      // Initial render
+      render();
+    })();
+  </script>
+</body>
+</html>
